@@ -45,8 +45,16 @@
  */
 package com.teragrep.nbs_01;
 
-import com.teragrep.nbs_01.endpoints.PingEndpoint;
-import com.teragrep.nbs_01.endpoints.StubEndpoint;
+import com.teragrep.nbs_01.endpoints.*;
+import com.teragrep.nbs_01.endpoints.directory.CopyDirectoryEndpoint;
+import com.teragrep.nbs_01.endpoints.directory.CreateDirectoryEndpoint;
+import com.teragrep.nbs_01.endpoints.directory.FindDirectoryEndPoint;
+import com.teragrep.nbs_01.endpoints.notebook.*;
+import com.teragrep.nbs_01.endpoints.paragraph.CreateParagraphEndpoint;
+import com.teragrep.nbs_01.endpoints.paragraph.DeleteParagraphEndpoint;
+import com.teragrep.nbs_01.endpoints.paragraph.FindParagraphEndPoint;
+import com.teragrep.nbs_01.endpoints.paragraph.UpdateParagraphEndpoint;
+import com.teragrep.nbs_01.repository.Directory;
 import com.teragrep.nbs_01.servlets.HttpServlet;
 import com.teragrep.nbs_01.servlets.FileSystemServlet;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
@@ -59,6 +67,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 
 // A thread that registers all endpoints users can connect to and starts the Jetty server.
 public class NotebookServer implements Callable {
@@ -79,9 +88,8 @@ public class NotebookServer implements Callable {
         try {
 
             // Initialize filesystem
-            // Requires Repository objects to be merged
-            //Directory root = new Directory(configuration.notebookDirectory())
-            //        .initializeDirectory(configuration.notebookDirectory(), new ConcurrentHashMap<>());
+            Directory root = new Directory(configuration.notebookDirectory())
+                    .initializeDirectory(configuration.notebookDirectory(), new ConcurrentHashMap<>());
 
             // Jetty setup
             ServletContextHandler notebookContextHandler = new ServletContextHandler();
@@ -89,10 +97,10 @@ public class NotebookServer implements Callable {
 
             // Servlets mapped to paths. NBS_01 Servlets are defined with the help of Endpoints, but any Servlet implementation can be used.
             FileSystemServlet notebookServlet = new FileSystemServlet(
-                    new PingEndpoint(), // Endpoint to call on a GET Request
-                    new PingEndpoint(), // Endpoint to call on a POST Request
-                    new PingEndpoint(), // Endpoint to call on a PUT Request
-                    new PingEndpoint() // Endpoint to call on a DELETE Request
+                    new CachingFileSystemEndPoint(new FindNotebookEndPoint(root)), // Endpoint to call on a GET Request
+                    new UpdateNotebookEndpoint(root), // Endpoint to call on a POST Request
+                    new DelegatingEndpoint(new CopyNotebookEndpoint(root), new CreateNotebookEndpoint(root), new DoesKeyExistDelegate("sourcePath")), // Endpoint to call on a PUT Request
+                    new DeleteFileEndpoint(root) // Endpoint to call on a DELETE Request
             );
             notebookContextHandler.addServlet(notebookServlet, "/");
 
@@ -101,10 +109,10 @@ public class NotebookServer implements Callable {
 
             // Servlets mapped to paths. NBS_01 Servlets are defined with the help of Endpoints, but any Servlet implementation can be used.
             FileSystemServlet directoryServlet = new FileSystemServlet(
-                    new StubEndpoint(), // Endpoint to call on a GET Request
+                    new FindDirectoryEndPoint(root), // Endpoint to call on a GET Request
                     new StubEndpoint(), // Endpoint to call on a POST Request
-                    new StubEndpoint(), // Endpoint to call on a PUT Request
-                    new StubEndpoint() // Endpoint to call on a DELETE Request
+                    new DelegatingEndpoint(new CopyDirectoryEndpoint(root), new CreateDirectoryEndpoint(root), new DoesKeyExistDelegate("sourcePath")), // Endpoint to call on a PUT Request
+                    new DeleteFileEndpoint(root) // Endpoint to call on a DELETE Request
             );
             directoryContextHandler.addServlet(directoryServlet, "/");
 
@@ -112,10 +120,10 @@ public class NotebookServer implements Callable {
             paragraphContextHandler.setContextPath("/notebook");
 
             FileSystemServlet paragraphServlet = new FileSystemServlet(
-                    new StubEndpoint(), // Endpoint to call on a GET Request
-                    new StubEndpoint(), // Endpoint to call on a POST Request
-                    new StubEndpoint(), // Endpoint to call on a PUT Request
-                    new StubEndpoint() // Endpoint to call on a DELETE Request
+                    new FindParagraphEndPoint(root), // Endpoint to call on a GET Request
+                    new UpdateParagraphEndpoint(root), // Endpoint to call on a POST Request
+                    new CreateParagraphEndpoint(root), // Endpoint to call on a PUT Request
+                    new DeleteParagraphEndpoint(root) // Endpoint to call on a DELETE Request
             );
             paragraphContextHandler.addServlet(paragraphServlet, "/");
 
